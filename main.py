@@ -122,39 +122,63 @@ def run_simulation(cache_class, cache_size, access_sequence):
     print("-" * (30 + len(cache_class.__name__)))
     return stats
 
-# --- Definição dos Cenários de Teste ---
-
-# Cenário 1: Alta Localidade Temporal (Favorece LRU) 
-# Uma sequência é acessada e, em seguida, acessada novamente.
-# LRU manterá os itens recentes (1,2,3,4) na cache.
-# LFU pode remover (1,2,3,4) se 5,6,7,8 forem acessados com frequência suficiente.
-scenario_temporal = [1, 2, 3, 4, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4]
-
-# Cenário 2: Acesso Repetitivo a Subconjunto (Favorece LFU) 
-# Itens (1, 2) são acessados muitas vezes, mas não recentemente.
-# LRU irá descartar (1, 2) quando (3,4,5,6) forem acessados.
-# LFU manterá (1, 2) pois sua frequência é alta.
-scenario_frequency = [1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 3, 4, 5, 6, 7, 8]
-
-# Cenário 3: Híbrido (Não trivial) 
-# Um "scan" (varredura) de dados.
-# Ambas as políticas tendem a ter desempenho ruim aqui, mas podem diferir.
-scenario_hybrid_scan = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
-
 # --- Execução dos Experimentos ---
 if __name__ == "__main__":
     
-    # Tamanho da cache para os testes (você deve variar isso no seu relatório)
-    TAMANHO_CACHE = 5 
+    # Tamanho da cache para os testes (conforme solicitado)
+    TAMANHO_CACHE = 8
 
-    print("\n=== CENÁRIO 1: ALTA LOCALIDADE TEMPORAL ===")
+    print(f"=== INICIANDO SIMULAÇÕES COM TAMANHO DE CACHE: {TAMANHO_CACHE} ===\n")
+
+    # --- Cenário 1: Alta Localidade Temporal (Favorece LRU) ---
+    # (Este cenário da rodada anterior já é muito bom para o LRU)
+    # LFU será "poluído" por itens de alta frequência (1-5) que se tornam "velhos".
+    # LRU se adaptará ao novo conjunto de trabalho (10-17).
+    part1 = [1, 2, 3, 4, 5] * 10  # 50 acessos
+    part2 = [10, 11, 12, 13, 14, 15, 16, 17] * 6 # 48 acessos
+    part3 = [1, 2] # 2 acessos
+    scenario_temporal = part1 + part2 + part3  # Total = 100 acessos
+    
+    print("\n=== CENÁRIO 1: ALTA LOCALIDADE TEMPORAL (Favorece LRU) ===")
+    print(f"Análise: LFU deve ter desempenho ruim por manter '1-5' (frequência alta, mas velhos).")
+    print(f"LRU deve ter bom desempenho por se adaptar ao novo conjunto '10-17'.\n")
     run_simulation(LRUCache, TAMANHO_CACHE, scenario_temporal)
     run_simulation(LFUCache, TAMANHO_CACHE, scenario_temporal)
 
-    print("\n=== CENÁRIO 2: ACESSO REPETITIVO (FREQUÊNCIA) ===")
+
+    # --- Cenário 2: Acesso Repetitivo (Favorece LFU)
+    # Este cenário é projetado para maximizar a diferença.
+    # [1,2,3] são acessados 7x. Frequência alta.
+    # [10-17] (8 itens) são acessados 1x. Frequência baixa.
+    # O "poluente" [10-17] tem o tamanho EXATO da cache (8).
+    # LRU: [1,2,3] são acessados, depois [10-17] são acessados, 
+    #      o que remove [1,2,3] da cache. No próximo loop, são misses.
+    # LFU: [1,2,3] ganham frequência 7. [10-17] ganham frequência 1.
+    #      LFU sempre removerá [10-17] para manter [1,2,3].
+    loop_part = ([1, 2, 3] * 7) + list(range(10, 18)) # (21+8) = 29 acessos
+    scenario_frequency = (loop_part * 3) + ([1, 2, 3] * 4) + [1] # (29*3) + 12 + 1 = 100 acessos
+    
+    print("\n=== CENÁRIO 2: ACESSO REPETITIVO (Favorece LFU) - AJUSTADO ===")
+    print(f"Análise: LRU terá muitos misses, pois o conjunto [10-17] (8 itens) 'lava' a cache.")
+    print(f"LFU terá muitos hits, pois [1,2,3] têm frequência alta e serão preservados.\n")
     run_simulation(LRUCache, TAMANHO_CACHE, scenario_frequency)
     run_simulation(LFUCache, TAMANHO_CACHE, scenario_frequency)
     
-    print("\n=== CENÁRIO 3: HÍBRIDO (SCAN) ===")
-    run_simulation(LRUCache, TAMANHO_CACHE, scenario_hybrid_scan)
-    run_simulation(LFUCache, TAMANHO_CACHE, scenario_hybrid_scan)
+    
+    # --- Cenário 3: Híbrido 
+    # Padrão de "conjunto de trabalho deslizante" (sliding window).
+    # Começa com [1-8], depois muda para [5-12].
+    # Ambos terão hits, mas reagirão de forma diferente.
+    # LRU se adapta rapidamente ao novo conjunto [5-12].
+    # LFU fica "preso" aos itens de alta frequência [1-4] por mais tempo.
+    part1_hybrid = list(range(1, 9)) * 5  # 40 acessos. Cache [1-8]. Freqs: 1-8 (5)
+    part2_hybrid = list(range(5, 13)) * 5 # 40 acessos. Cache "desliza" para [5-12].
+    part3_hybrid = list(range(1, 13))     # 12 acessos. Acessa ambos os conjuntos.
+    part4_hybrid = [1, 5, 9] * 2 + [1, 5]  # 8 acessos. Foca em itens específicos.
+    scenario_hybrid = part1_hybrid + part2_hybrid + part3_hybrid + part4_hybrid # 100 acessos
+
+    print("\n=== CENÁRIO 3: HÍBRIDO (CONJUNTO DESLIZANTE) - AJUSTADO ===")
+    print(f"Análise: Ambos terão hits. LRU deve se adaptar mais rápido à 'mudança'")
+    print(f"de [1-8] para [5-12]. O desempenho deve ser mais próximo e não-zero.\n")
+    run_simulation(LRUCache, TAMANHO_CACHE, scenario_hybrid)
+    run_simulation(LFUCache, TAMANHO_CACHE, scenario_hybrid)
